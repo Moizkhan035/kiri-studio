@@ -1,0 +1,52 @@
+name: Build Standalone iPhone App (.ipa)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios-lidar-companion/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios-lidar-companion
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (arm64)
+        working-directory: ios-lidar-companion
+        run: |
+          xcodebuild \
+            -project KiriLiDAR.xcodeproj \
+            -scheme KiriLiDAR \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned .ipa (for Sideloadly / AltStore)
+        working-directory: ios-lidar-companion
+        run: |
+          mkdir -p Payload
+          cp -r "build/Build/Products/Release-iphoneos/KIRI Scanner.app" Payload/
+          zip -r KIRI-Scanner-iPhone13ProMax-unsigned.ipa Payload
+
+      - name: Upload .ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIRI-Scanner-iOS-IPA
+          path: ios-lidar-companion/KIRI-Scanner-iPhone13ProMax-unsigned.ipa
+          retention-days: 30

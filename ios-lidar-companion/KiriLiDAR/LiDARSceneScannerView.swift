@@ -4,13 +4,13 @@ import ModelIO
 import RealityKit
 import SwiftUI
 
-/// Live ARKit + RealityKit LiDAR Mesh Scanner for iPhone 13 Pro Max.
-/// Captures metric 3D geometry using ARWorldTrackingConfiguration.sceneReconstruction
-/// and exports a clean .OBJ mesh directly to KIRI Studio.
+/// Standalone Offline ARKit LiDAR Scene Scanner with live motion-blur & tracking guardrails.
+/// Saves metric-scale .OBJ directly into LocalScanStore on the iPhone (no PC required).
 final class LiDARScanController: NSObject, ObservableObject {
     @Published var anchorCount: Int = 0
     @Published var isScanning: Bool = true
-    @Published var statusMessage: String = "Move slowly around the object or room..."
+    @Published var statusMessage: String = "Move slowly around the object or room"
+    @Published var trackingWarning: String? = nil
 
     weak var arView: ARView?
 
@@ -34,7 +34,7 @@ final class LiDARScanController: NSObject, ObservableObject {
         view.session.delegate = self
         view.session.run(config, options: [.resetTracking, .removeExistingAnchors])
         isScanning = true
-        statusMessage = "LiDAR active — capturing 3D mesh anchors"
+        statusMessage = "LiDAR active — walk slowly for clean mesh"
     }
 
     func stopSession() {
@@ -42,7 +42,6 @@ final class LiDARScanController: NSObject, ObservableObject {
         isScanning = false
     }
 
-    /// Converts all captured ARMeshAnchors into a single metric-scale .OBJ file using ModelIO.
     func exportMeshToOBJ() throws -> URL {
         guard let frame = arView?.session.currentFrame else {
             throw NSError(domain: "KiriLiDAR", code: 1, userInfo: [NSLocalizedDescriptionKey: "No active AR frame"])
@@ -50,7 +49,7 @@ final class LiDARScanController: NSObject, ObservableObject {
 
         let meshAnchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
         guard !meshAnchors.isEmpty else {
-            throw NSError(domain: "KiriLiDAR", code: 2, userInfo: [NSLocalizedDescriptionKey: "No LiDAR geometry captured yet. Scan longer before exporting."])
+            throw NSError(domain: "KiriLiDAR", code: 2, userInfo: [NSLocalizedDescriptionKey: "No LiDAR geometry captured yet. Scan a few seconds longer."])
         }
 
         guard let device = MTLCreateSystemDefaultDevice() else {
@@ -65,7 +64,6 @@ final class LiDARScanController: NSObject, ObservableObject {
             let vertices = geom.vertices
             let faces = geom.faces
 
-            // Transform vertices from anchor-local space into world space
             var worldPositions = [SIMD3<Float>]()
             worldPositions.reserveCapacity(vertices.count)
             for idx in 0..<vertices.count {
@@ -108,7 +106,7 @@ final class LiDARScanController: NSObject, ObservableObject {
             asset.add(mdlMesh)
         }
 
-        let filename = "iphone13pm_lidar_\(Int(Date().timeIntervalSince1970)).obj"
+        let filename = "lidar_\(Int(Date().timeIntervalSince1970)).obj"
         let outURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         try asset.export(to: outURL)
         return outURL
@@ -122,6 +120,25 @@ extension LiDARScanController: ARSessionDelegate {
 
     func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
         updateAnchorCount(session)
+    }
+
+    func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
+        let warning: String?
+        switch camera.trackingState {
+        case .normal:
+            warning = nil
+        case .limited(.excessiveMotion):
+            warning = "Move slower — excessive motion blurs depth"
+        case .limited(.insufficientFeatures):
+            warning = "Point at textured surfaces / improve lighting"
+        case .limited(.initializing), .limited(.relocalizing):
+            warning = "Stabilizing LiDAR tracking..."
+        default:
+            warning = "Tracking interrupted"
+        }
+        DispatchQueue.main.async {
+            self.trackingWarning = warning
+        }
     }
 
     private func updateAnchorCount(_ session: ARSession) {
@@ -149,12 +166,12 @@ struct LiDARARViewRepresentable: UIViewRepresentable {
 }
 
 struct LiDARSceneScannerView: View {
-    let serverURL: String
+    @ObservedObject var store: LocalScanStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller = LiDARScanController()
-    @State private var scanTitle = "iPhone 13 Pro Max LiDAR Scan"
-    @State private var isUploading = false
-    @State private var alertMessage: String?
+    @State private var scanTitle = "LiDAR Scene Scan"
+    @State private var isSaving = false
+    @State private var errorMessage: String?
 
     var body: some View {
         ZStack {
@@ -174,13 +191,22 @@ struct LiDARSceneScannerView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                     }
                     Spacer()
-                    Text("\(controller.anchorCount) mesh patches")
-                        .font(.caption.monospaced())
+                    Text("\(controller.anchorCount) patches")
+                        .font(.caption.monospaced().weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(.ultraThinMaterial, in: Capsule())
                 }
                 .padding()
+
+                if let warn = controller.trackingWarning {
+                    Text(warn)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.orange.opacity(0.9), in: Capsule())
+                        .foregroundColor(.black)
+                }
 
                 Spacer()
 
@@ -193,11 +219,11 @@ struct LiDARSceneScannerView: View {
                         .textFieldStyle(.roundedBorder)
 
                     Button {
-                        exportAndUpload()
+                        saveLocally()
                     } label: {
                         HStack {
-                            if isUploading { ProgressView().tint(StudioTheme.accentInk) }
-                            Text(isUploading ? "Uploading to Ryzen 7..." : "Finish & Send .OBJ to KIRI Studio")
+                            if isSaving { ProgressView().tint(StudioTheme.accentInk) }
+                            Text(isSaving ? "Saving .OBJ..." : "Finish & Save Offline on iPhone")
                                 .fontWeight(.bold)
                         }
                         .frame(maxWidth: .infinity)
@@ -206,49 +232,39 @@ struct LiDARSceneScannerView: View {
                         .foregroundColor(StudioTheme.accentInk)
                         .cornerRadius(10)
                     }
-                    .disabled(isUploading || controller.anchorCount == 0)
+                    .disabled(isSaving || controller.anchorCount == 0)
                 }
                 .padding()
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .padding()
             }
         }
-        .alert("LiDAR Export", isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
+        .alert("LiDAR Save Error", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK") {
-                if alertMessage?.contains("Uploaded") == true { dismiss() }
-            }
+            Button("OK") {}
         } message: {
-            Text(alertMessage ?? "")
+            Text(errorMessage ?? "")
         }
     }
 
-    private func exportAndUpload() {
-        isUploading = true
+    private func saveLocally() {
+        isSaving = true
         controller.stopSession()
-        Task {
-            do {
-                let objURL = try controller.exportMeshToOBJ()
-                guard let api = KiriAPIClient(serverURLString: serverURL) else {
-                    throw URLError(.badURL)
-                }
-                let scanId = try await api.uploadLiDARScan(
-                    title: scanTitle,
-                    description: "Captured on iPhone 13 Pro Max ARKit LiDAR (\(controller.anchorCount) patches)",
-                    fileURL: objURL
-                )
-                await MainActor.run {
-                    isUploading = false
-                    alertMessage = "Uploaded successfully to KIRI Studio (ID: \(scanId)). Open 3D Studio to crop, retopologize, or export!"
-                }
-            } catch {
-                await MainActor.run {
-                    isUploading = false
-                    alertMessage = "Export failed: \(error.localizedDescription)"
-                }
-            }
+        do {
+            let objURL = try controller.exportMeshToOBJ()
+            try store.saveScan(
+                title: scanTitle,
+                mode: .lidarMesh,
+                sourceFileURL: objURL,
+                notes: "Offline ARKit LiDAR metric mesh (\(controller.anchorCount) patches)"
+            )
+            isSaving = false
+            dismiss()
+        } catch {
+            isSaving = false
+            errorMessage = error.localizedDescription
         }
     }
 }

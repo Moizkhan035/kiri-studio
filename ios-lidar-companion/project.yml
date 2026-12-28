@@ -2,7 +2,7 @@ name: KiriLiDAR
 options:
   bundleIdPrefix: com.kiristudio
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
 targets:
   KiriLiDAR:
     type: application
@@ -11,13 +11,16 @@ targets:
       - path: KiriLiDAR
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kiristudio.lidar
+        PRODUCT_BUNDLE_IDENTIFIER: com.kiristudio.standalone
+        PRODUCT_NAME: KIRI Scanner
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
         INFOPLIST_KEY_UILaunchScreen_Generation: true
-        INFOPLIST_KEY_NSCameraUsageDescription: "KIRI Studio uses the camera and LiDAR scanner to capture 3D meshes and room layouts."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "KIRI Studio connects to your local Ryzen 7 PC backend over Wi-Fi to upload 3D scans."
+        INFOPLIST_KEY_UIFileSharingEnabled: true
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: true
+        INFOPLIST_KEY_NSCameraUsageDescription: "KIRI Scanner uses your camera and LiDAR scanner to capture photorealistic 3D models and rooms offline on your iPhone."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Optional: connect to a local KIRI Studio PC on Wi-Fi for 8K Blender or 3DGS processing."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: true
     dependencies:
       - sdk: ARKit.framework
@@ -25,3 +28,5 @@ targets:
       - sdk: RoomPlan.framework
       - sdk: ModelIO.framework
       - sdk: MetalKit.framework
+      - sdk: SceneKit.framework
+      - sdk: QuickLook.framework

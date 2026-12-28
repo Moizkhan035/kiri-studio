@@ -1,28 +1,29 @@
-# KiriLiDAR — iPhone 13 Pro Max Native LiDAR Companion App (Step 3B)
+# KIRI Scanner — Standalone Offline iPhone 13 Pro Max App
 
-Native SwiftUI iOS 16+ companion app built specifically for **iPhone 13 Pro Max** (and any LiDAR-equipped iPhone/iPad Pro) that captures real-time hardware LiDAR geometry and uploads directly over Wi-Fi to your **AMD Ryzen 7 7000 Series KIRI Studio** server.
+A **100% standalone, offline** native SwiftUI 3D scanner app for **iPhone 13 Pro Max** (iOS 17+). **No PC, no server, and no internet connection required.**
 
-## Included Capture Modes
-1. **LiDAR Scene & Object Mesh (`ARKit` + `RealityKit` + `ModelIO`):** Live 3D mesh reconstruction with wireframe visualization; exports metric-scale `.OBJ` straight to KIRI Studio (`/api/scans/{id}/upload`).
-2. **LiDAR Room & Floor Plan (`RoomPlan`):** Parametric wall/door/window/furniture room scanning with `.USDZ` export to KIRI Studio.
+## Built-In Offline Features
+1. **Object Capture (Photogrammetry + LiDAR):** Apple's on-device `ObjectCaptureSession` + `PhotogrammetrySession` guides you 360° around an object and reconstructs a photorealistic textured `.USDZ` 3D mesh right on your iPhone.
+2. **LiDAR Scene Mesh (`ARKit` + `RealityKit`):** Real-time metric 3D room/scene mesh with live motion-blur speed warnings, saved locally as `.OBJ`.
+3. **Room & Floor Plan (`RoomPlan`):** Parametric walls, windows, doors, and furniture saved offline as `.USDZ`.
+4. **Offline Scan Library & 3D Viewer:** Built-in `SceneKit` 3D viewer (Textured / Wireframe / Auto-Rotate), native **AR Quick Look**, Files app visibility, and on-device export/share to **`.USDZ`**, **`.OBJ`**, **`.STL`**, and **`.PLY`**.
+5. **Optional Ryzen 7 PC Sync:** Optionally send any saved scan over Wi-Fi to your KIRI Studio PC for 8K Blender Quad Retopology / FBX baking.
 
-## How to Build onto Your iPhone 13 Pro Max
-*(Native iOS apps require macOS + Xcode 15/16 and a free Apple ID to sign and install via USB.)*
+---
 
-### Option 1 — One-Command XcodeGen (Recommended)
+## How to Install on Your iPhone 13 Pro Max
+
+### Option A — From Windows (NO Mac Required!) via GitHub Actions + Sideloadly / AltStore
+1. Open the **Actions** tab on GitHub (`Moizkhan035/kiri-studio` → **Build Standalone iPhone App (.ipa)**).
+2. Download the **`KIRI-Scanner-iOS-IPA`** zip artifact and extract `KIRI-Scanner-iPhone13ProMax-unsigned.ipa`.
+3. Connect your **iPhone 13 Pro Max** to your Windows PC via USB and install the `.ipa` using **[Sideloadly](https://sideloadly.io/)** or **AltStore** with your free Apple ID.
+4. On iPhone: **Settings → General → VPN & Device Management** → Trust your Apple ID developer certificate, and enable **Developer Mode** under Privacy & Security if prompted.
+
+### Option B — Directly from macOS + Xcode
 ```bash
 cd ios-lidar-companion
 brew install xcodegen
 xcodegen generate
 open KiriLiDAR.xcodeproj
 ```
-
-### Option 2 — Manual Xcode Project
-1. In Xcode, choose **File → New → Project → iOS App (SwiftUI)** named `KiriLiDAR` (iOS 16.0+).
-2. Drag all `.swift` files from `KiriLiDAR/` into the project.
-3. Add `NSCameraUsageDescription` and `NSLocalNetworkUsageDescription` to `Info.plist`, and enable `App Transport Security -> Allow Arbitrary Loads = YES` for local LAN HTTP (`http://<YOUR_PC_IP>:8000`).
-4. Connect your **iPhone 13 Pro Max** via USB, select your Apple ID under **Signing & Capabilities**, and press **Run (⌘R)**.
-
-### Connect to Your Ryzen 7 PC
-1. Start KIRI Studio on your Ryzen 7 PC: `docker compose --profile cpu up --build`
-2. Open **KiriLiDAR** on your iPhone 13 Pro Max, enter `http://<YOUR_PC_IP>:8000`, tap **Test Server Connection**, and scan!
+Select your Apple ID under **Signing & Capabilities**, select your iPhone 13 Pro Max, and press **Run (⌘R)**.

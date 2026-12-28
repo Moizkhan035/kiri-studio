@@ -1,8 +1,8 @@
 import RoomPlan
 import SwiftUI
 
-/// Apple RoomPlan Parametric Room & Floor Plan Scanner (iPhone 13 Pro Max, iOS 16+).
-/// Captures walls, openings, and furniture and exports a USDZ room model to KIRI Studio.
+/// Standalone Offline Apple RoomPlan Scanner for iPhone 13 Pro Max.
+/// Saves parametric .USDZ rooms & floor plans directly to LocalScanStore on-device.
 final class RoomPlanController: NSObject, RoomCaptureViewDelegate, RoomCaptureSessionDelegate, ObservableObject {
     @Published var isDone = false
     @Published var finalRoom: CapturedRoom?
@@ -21,7 +21,7 @@ final class RoomPlanController: NSObject, RoomCaptureViewDelegate, RoomCaptureSe
     }
 
     func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
-        return true
+        true
     }
 
     func captureView(didPresent processedResult: CapturedRoom, error: Error?) {
@@ -36,7 +36,7 @@ final class RoomPlanController: NSObject, RoomCaptureViewDelegate, RoomCaptureSe
             throw NSError(domain: "KiriRoomPlan", code: 1, userInfo: [NSLocalizedDescriptionKey: "Room processing not complete"])
         }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("iphone13pm_room_\(Int(Date().timeIntervalSince1970)).usdz")
+            .appendingPathComponent("room_\(Int(Date().timeIntervalSince1970)).usdz")
         try room.export(to: url, exportOptions: .parametric)
         return url
     }
@@ -55,11 +55,11 @@ struct RoomCaptureRepresentable: UIViewRepresentable {
 }
 
 struct RoomPlanScannerView: View {
-    let serverURL: String
+    @ObservedObject var store: LocalScanStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller = RoomPlanController()
-    @State private var uploading = false
-    @State private var message: String?
+    @State private var roomTitle = "Room Floor Plan"
+    @State private var errorMessage: String?
 
     var body: some View {
         ZStack {
@@ -93,60 +93,49 @@ struct RoomPlanScannerView: View {
                 Spacer()
 
                 if controller.isDone {
-                    Button {
-                        uploadRoom()
-                    } label: {
-                        HStack {
-                            if uploading { ProgressView().tint(StudioTheme.accentInk) }
-                            Text(uploading ? "Uploading Room .USDZ..." : "Send Room Plan (.USDZ) to KIRI Studio")
+                    VStack(spacing: 10) {
+                        TextField("Room Name", text: $roomTitle)
+                            .textFieldStyle(.roundedBorder)
+                        Button {
+                            saveRoomLocally()
+                        } label: {
+                            Text("Save Room Plan (.USDZ) Offline")
                                 .fontWeight(.bold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(StudioTheme.accent)
+                                .foregroundColor(StudioTheme.accentInk)
+                                .cornerRadius(12)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(StudioTheme.accent)
-                        .foregroundColor(StudioTheme.accentInk)
-                        .cornerRadius(12)
                     }
-                    .disabled(uploading)
+                    .padding()
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                     .padding()
                 }
             }
         }
-        .alert("RoomPlan Upload", isPresented: Binding(
-            get: { message != nil },
-            set: { if !$0 { message = nil } }
+        .alert("RoomPlan Error", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK") {
-                if message?.contains("Uploaded") == true { dismiss() }
-            }
+            Button("OK") {}
         } message: {
-            Text(message ?? "")
+            Text(errorMessage ?? "")
         }
     }
 
-    private func uploadRoom() {
-        uploading = true
-        Task {
-            do {
-                let usdzURL = try controller.exportUSDZ()
-                guard let api = KiriAPIClient(serverURLString: serverURL) else {
-                    throw URLError(.badURL)
-                }
-                let scanId = try await api.uploadLiDARScan(
-                    title: "iPhone 13 Pro Max Room Scan",
-                    description: "Apple RoomPlan parametric LiDAR floor plan (.USDZ)",
-                    fileURL: usdzURL
-                )
-                await MainActor.run {
-                    uploading = false
-                    message = "Uploaded RoomPlan scan (ID: \(scanId)) to KIRI Studio!"
-                }
-            } catch {
-                await MainActor.run {
-                    uploading = false
-                    message = "Upload failed: \(error.localizedDescription)"
-                }
-            }
+    private func saveRoomLocally() {
+        do {
+            let usdzURL = try controller.exportUSDZ()
+            try store.saveScan(
+                title: roomTitle,
+                mode: .roomPlan,
+                sourceFileURL: usdzURL,
+                notes: "Offline Apple RoomPlan parametric layout (.USDZ)"
+            )
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
