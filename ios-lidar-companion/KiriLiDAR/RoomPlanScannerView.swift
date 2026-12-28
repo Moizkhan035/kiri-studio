@@ -8,6 +8,16 @@ final class RoomPlanController: NSObject, RoomCaptureViewDelegate, RoomCaptureSe
     @Published var finalRoom: CapturedRoom?
     weak var captureView: RoomCaptureView?
 
+    override init() {
+        super.init()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init()
+    }
+
+    func encode(with coder: NSCoder) {}
+
     func start(on view: RoomCaptureView) {
         self.captureView = view
         view.delegate = self
