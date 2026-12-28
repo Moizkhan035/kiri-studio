@@ -1,0 +1,36 @@
+# KIRI Studio Reconstruction Worker — NVIDIA CUDA GPU Profile
+# For optional cloud GPUs (RunPod/Modal) or local RTX desktops
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    QT_QPA_PLATFORM=offscreen \
+    PATH="/opt/openmvs/bin/OpenMVS:/opt/opensplat/bin:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip git cmake ninja-build build-essential ca-certificates \
+    colmap ffmpeg libgl1 libglib2.0-0 libgomp1 \
+    libboost-iostreams-dev libboost-program-options-dev libboost-system-dev libboost-serialization-dev \
+    libopencv-dev libcgal-dev libeigen3-dev libpng-dev libjpeg-dev libtiff-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+RUN git clone --depth 1 https://github.com/cdcseacave/VCG.git vcglib && \
+    git clone --depth 1 --branch v2.3.0 https://github.com/cdcseacave/openMVS.git openmvs && \
+    cmake -S openmvs -B openmvs/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DVCG_ROOT=/src/vcglib \
+      -DOpenMVS_USE_CUDA=ON \
+      -DOpenMVS_USE_OPENGL=OFF \
+      -DCMAKE_INSTALL_PREFIX=/opt/openmvs && \
+    cmake --build openmvs/build --parallel && \
+    cmake --install openmvs/build && \
+    rm -rf /src/openmvs /src/vcglib
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip3 install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+CMD ["python3", "worker.py"]

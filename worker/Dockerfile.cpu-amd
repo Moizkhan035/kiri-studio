@@ -1,0 +1,51 @@
+# KIRI Studio Reconstruction Worker — AMD Ryzen 7 7000 Series (Multi-Core CPU + AVX-512)
+# Includes: COLMAP (CPU SfM) + OpenMVS (Multi-Threaded CPU Dense/Mesh/Texture) + ffmpeg + rembg (ONNX CPU)
+FROM ubuntu:22.04 AS openmvs-builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git cmake build-essential ninja-build pkg-config ca-certificates \
+    libpng-dev libjpeg-dev libtiff-dev libglu1-mesa-dev \
+    libboost-iostreams-dev libboost-program-options-dev libboost-system-dev libboost-serialization-dev \
+    libopencv-dev libcgal-dev libcgal-qt5-dev libeigen3-dev libglew-dev libglfw3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Build VCGlib + OpenMVS (CPU multi-threaded)
+WORKDIR /src
+RUN git clone --depth 1 https://github.com/cdcseacave/VCG.git vcglib && \
+    git clone --depth 1 --branch v2.3.0 https://github.com/cdcseacave/openMVS.git openmvs && \
+    cmake -S openmvs -B openmvs/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DVCG_ROOT=/src/vcglib \
+      -DOpenMVS_USE_CUDA=OFF \
+      -DOpenMVS_USE_OPENGL=OFF \
+      -DOpenMVS_USE_OPENMP=ON \
+      -DCMAKE_INSTALL_PREFIX=/opt/openmvs && \
+    cmake --build openmvs/build --parallel && \
+    cmake --install openmvs/build
+
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    QT_QPA_PLATFORM=offscreen \
+    OMP_NUM_THREADS=16 \
+    PATH="/opt/openmvs/bin/OpenMVS:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip colmap ffmpeg ca-certificates \
+    libgomp1 libopencv-core4.5d libopencv-imgproc4.5d libopencv-imgcodecs4.5d \
+    libboost-iostreams1.74.0 libboost-program-options1.74.0 libboost-system1.74.0 libboost-serialization1.74.0 \
+    libpng16-16 libjpeg-turbo8 libtiff5 libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=openmvs-builder /opt/openmvs /opt/openmvs
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip3 install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+CMD ["python3", "worker.py"]

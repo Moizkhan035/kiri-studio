@@ -1,0 +1,8 @@
+requests>=2.32.0
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+pillow>=10.4.0
+trimesh>=4.4.0
+scipy>=1.13.0
+rembg>=2.0.59
+onnxruntime>=1.19.0

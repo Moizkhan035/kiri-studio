@@ -1,0 +1,62 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_TARGET=http://backend:8000
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Default profile for AMD Ryzen 7 7000 Series (16-thread CPU + AVX-512)
+  worker-cpu:
+    profiles: ["cpu"]
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.cpu-amd
+    environment:
+      - KIRI_API_URL=http://backend:8000
+      - WORKER_ID=ryzen7-7000-worker
+      - WORKER_THREADS=16
+      - OMP_NUM_THREADS=16
+      - KIRI_CPU_LABEL=AMD Ryzen 7 7000 Series
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Optional profile for NVIDIA RTX / Cloud CUDA GPUs
+  worker-gpu:
+    profiles: ["gpu"]
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.cuda
+    environment:
+      - KIRI_API_URL=http://backend:8000
+      - WORKER_ID=cuda-gpu-worker
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  frontend_node_modules:
