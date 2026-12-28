@@ -78,4 +78,20 @@ export const api = {
     request<{ deleted: string }>(`/api/scans/${scanId}`, {
       method: 'DELETE',
     }),
+
+  reprocessScan: (
+    scanId: string,
+    payload: {
+      quad_retopology: boolean;
+      target_polycount: number;
+      generate_pbr: boolean;
+      texture_resolution: string;
+      export_formats: string[];
+    }
+  ) =>
+    request<ScanDetailResponse>(`/api/scans/${scanId}/reprocess`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 };

@@ -31,14 +31,19 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen \
     OMP_NUM_THREADS=16 \
-    PATH="/opt/openmvs/bin/OpenMVS:${PATH}"
+    PATH="/opt/openmvs/bin/OpenMVS:/opt/blender:${PATH}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip colmap ffmpeg ca-certificates \
+    python3 python3-pip colmap ffmpeg ca-certificates curl xz-utils \
     libgomp1 libopencv-core4.5d libopencv-imgproc4.5d libopencv-imgcodecs4.5d \
     libboost-iostreams1.74.0 libboost-program-options1.74.0 libboost-system1.74.0 libboost-serialization1.74.0 \
     libpng16-16 libjpeg-turbo8 libtiff5 libgl1 libglib2.0-0 \
+    libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 \
     && rm -rf /var/lib/apt/lists/*
+
+# Install headless Blender 4.2 LTS (Quad-Mesh Retopology + Cycles CPU PBR Bake + USDZ/FBX Export)
+RUN curl -fsSL https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz \
+    | tar -xJ -C /opt && mv /opt/blender-4.2.3-linux-x64 /opt/blender
 
 COPY --from=openmvs-builder /opt/openmvs /opt/openmvs
 

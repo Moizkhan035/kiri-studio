@@ -261,7 +261,7 @@ def delete_scan(scan_id: str) -> Dict[str, Any]:
     return {"deleted": scan_id}
 
 
-MODEL_EXTENSIONS = {".glb", ".gltf", ".obj", ".stl", ".ply"}
+MODEL_EXTENSIONS = {".glb", ".gltf", ".obj", ".stl", ".ply", ".usdz"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv"}
 
@@ -631,4 +631,54 @@ async def worker_upload_result(
 
     add_log(scan_id, f"Worker uploaded reconstructed asset '{safe_name}'.", stage="upload_result")
     return {"ok": True, "filename": safe_name, "size_bytes": dest.stat().st_size}
+
+
+class ReprocessRequest(BaseModel):
+    quad_retopology: bool = True
+    target_polycount: int = 40000
+    generate_pbr: bool = True
+    texture_resolution: str = "4k"
+    export_formats: List[str] = Field(default_factory=lambda: ["glb", "usdz", "fbx", "obj", "stl", "ply"])
+
+
+@app.post("/api/scans/{scan_id}/reprocess")
+async def reprocess_scan(
+    scan_id: str,
+    payload: ReprocessRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    settings = json.loads(row["settings_json"])
+    settings.update(payload.model_dump())
+
+    workers = active_workers()
+    now = utc_now()
+    conn.execute(
+        """
+        UPDATE scans
+        SET settings_json = ?, status = 'queued', stage = 'retopology_export', progress = 10, updated_at = ?
+        WHERE id = ?
+        """,
+        (json.dumps(settings), now, scan_id),
+    )
+    conn.commit()
+    conn.close()
+
+    add_log(
+        scan_id,
+        f"Queued Step 3A Pro Post-Process (Quad={payload.quad_retopology}, {payload.target_polycount:,} faces, "
+        f"{payload.texture_resolution.upper()} PBR, formats={','.join(payload.export_formats).upper()}).",
+        stage="retopology_export",
+    )
+
+    if not workers:
+        background_tasks.add_task(run_local_preview_pipeline, scan_id)
+
+    return get_scan(scan_id)
+
 

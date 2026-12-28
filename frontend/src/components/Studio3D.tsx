@@ -17,7 +17,9 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  Wand2,
 } from 'lucide-react';
+import { api } from '../api';
 import type { EditorState, ScanItem } from '../types';
 import {
   buildPresetAsset,
@@ -59,6 +61,21 @@ export const Studio3D: React.FC<Studio3DProps> = ({
   const [meshCounts, setMeshCounts] = useState({ verts: 0, tris: 0 });
   const [historyDepth, setHistoryDepth] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
+  const [outputFiles, setOutputFiles] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getScan(scan.id)
+      .then((res) => {
+        if (active) setOutputFiles(res.output_files || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [scan.id]);
 
   // Refs for Three.js scene objects
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -950,7 +967,7 @@ export const Studio3D: React.FC<Studio3DProps> = ({
           </div>
         </div>
 
-        {/* Export Panel */}
+        {/* Export & Step 3A Pro Post-Processing Panel */}
         <div className="inspector-section">
           <h3>Export Edited 3D Asset</h3>
           <div className="export-grid">
@@ -966,6 +983,75 @@ export const Studio3D: React.FC<Studio3DProps> = ({
               </button>
             ))}
           </div>
+
+          <button
+            id="blender-reprocess-btn"
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%', marginTop: 10 }}
+            disabled={reprocessing}
+            onClick={async () => {
+              setReprocessing(true);
+              try {
+                await api.reprocessScan(scan.id, {
+                  quad_retopology: true,
+                  target_polycount: scan.settings.target_polycount || 40000,
+                  generate_pbr: true,
+                  texture_resolution: scan.settings.texture_resolution || '4k',
+                  export_formats: ['glb', 'usdz', 'fbx', 'obj', 'stl', 'ply'],
+                });
+                onToast('Queued Blender Quad Retopo, PBR Bake & USDZ/FBX export');
+              } catch {
+                onToast('Could not queue Blender post-process');
+              } finally {
+                setReprocessing(false);
+              }
+            }}
+          >
+            <Wand2 size={13} color="var(--accent-text)" />
+            {reprocessing ? 'Queueing Blender...' : 'Quad Retopo + PBR Bake (USDZ/FBX)'}
+          </button>
+
+          {outputFiles.some((f) => f.endsWith('.usdz')) && (
+            <a
+              rel="ar"
+              href={`/api/scans/${scan.id}/files/output/${encodeURIComponent(
+                outputFiles.find((f) => f.endsWith('.usdz'))!
+              )}`}
+              className="btn btn-sm"
+              style={{
+                width: '100%',
+                marginTop: 8,
+                textDecoration: 'none',
+                borderColor: 'var(--accent)',
+                color: 'var(--accent-text)',
+              }}
+            >
+              <Sparkles size={13} /> Open in iPhone AR Quick Look (.USDZ)
+            </a>
+          )}
+
+          {outputFiles.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
+                Worker Exports &amp; PBR Maps
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                {outputFiles.map((fname) => (
+                  <a
+                    key={fname}
+                    href={`/api/scans/${scan.id}/files/output/${encodeURIComponent(fname)}`}
+                    download={fname}
+                    className="format-chip"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    {fname}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             className="btn btn-primary"

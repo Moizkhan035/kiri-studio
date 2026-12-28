@@ -12,6 +12,7 @@ import requests
 
 from hardware import HardwareProfile, detect_hardware
 from pipelines.photogrammetry import run_photogrammetry_pipeline
+from pipelines.postprocess import run_pro_postprocess
 from pipelines.preprocess import VIDEO_EXTS, prepare_images_and_masks
 from pipelines.splatting import run_3dgs_pipeline
 
@@ -148,19 +149,32 @@ def process_job(client: KiriWorkerClient, job: Dict[str, Any]) -> None:
                 images_dir, masks_dir, work_root, settings, client.hw, has_video, report
             )
 
+        # Step 3A: Headless Blender Quad-Mesh Retopology, PBR Baking & USDZ/FBX Export
+        primary_path, all_exports, post_stats = run_pro_postprocess(
+            source_mesh=output_path,
+            work_dir=work_root,
+            settings=settings,
+            hw=client.hw,
+            report=report,
+        )
+        stats.update(post_stats)
+
         elapsed = int(time.time() - started)
         mins, secs = divmod(elapsed, 60)
         stats["processing_time"] = f"{mins}m {secs:02d}s"
 
-        report("upload_result", 97, f"Uploading reconstructed {output_path.name} to KIRI Studio...")
-        uploaded_name = client.upload_result(scan_id, output_path, primary=True)
+        report("upload_result", 97, f"Uploading {len(all_exports)} exported asset(s) to KIRI Studio...")
+        uploaded_name = client.upload_result(scan_id, primary_path, primary=True)
+        for extra_file in all_exports:
+            if extra_file.resolve() != primary_path.resolve() and extra_file.exists():
+                client.upload_result(scan_id, extra_file, primary=False)
 
         client.report_progress(
             scan_id=scan_id,
             status="completed",
             stage="completed",
             progress=100,
-            message=f"Reconstruction finished in {stats['processing_time']} ({stats.get('triangles', 0):,} tris).",
+            message=f"Reconstruction + post-processing finished in {stats['processing_time']} ({stats.get('triangles', 0):,} tris).",
             stats=stats,
             output_file=uploaded_name,
         )

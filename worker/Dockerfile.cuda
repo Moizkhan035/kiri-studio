@@ -5,14 +5,18 @@ FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     QT_QPA_PLATFORM=offscreen \
-    PATH="/opt/openmvs/bin/OpenMVS:/opt/opensplat/bin:${PATH}"
+    PATH="/opt/openmvs/bin/OpenMVS:/opt/opensplat/bin:/opt/blender:${PATH}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip git cmake ninja-build build-essential ca-certificates \
+    python3 python3-pip git cmake ninja-build build-essential ca-certificates curl xz-utils \
     colmap ffmpeg libgl1 libglib2.0-0 libgomp1 \
     libboost-iostreams-dev libboost-program-options-dev libboost-system-dev libboost-serialization-dev \
     libopencv-dev libcgal-dev libeigen3-dev libpng-dev libjpeg-dev libtiff-dev \
+    libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 \
     && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz \
+    | tar -xJ -C /opt && mv /opt/blender-4.2.3-linux-x64 /opt/blender
 
 WORKDIR /src
 RUN git clone --depth 1 https://github.com/cdcseacave/VCG.git vcglib && \
