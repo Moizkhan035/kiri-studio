@@ -1,10 +1,14 @@
+import AVFoundation
 import Foundation
 import RealityKit
 import SwiftUI
+import UIKit
 
-/// 100% On-Device Photogrammetry Scanner for iPhone 13 Pro Max (iOS 17+).
-/// Uses Apple's ObjectCaptureSession (LiDAR-guided bounding box + 360° orbit guidance)
-/// followed immediately by offline on-device PhotogrammetrySession reconstruction to textured .USDZ!
+/// Upgraded 100% On-Device Photogrammetry Scanner for iPhone 13 Pro Max (iOS 17+):
+/// - Apple ObjectCaptureSession (LiDAR-guided bounding box + 360° orbit guidance)
+/// - Live Apple Feedback Coaching pill ("Move slower", "Move closer", "Low light", etc.)
+/// - Multi-Pass support: Add Elevation Pass OR Flip & Scan Bottom
+/// - Manual shot trigger + Haptics + On-device PhotogrammetrySession (.USDZ)
 @MainActor
 final class StandaloneObjectCaptureController: ObservableObject {
     enum Phase {
@@ -18,10 +22,14 @@ final class StandaloneObjectCaptureController: ObservableObject {
     @Published var phase: Phase = .capturing
     @Published var shotCount: Int = 0
     @Published var isCompletedPass: Bool = false
+    @Published var canFlipObject: Bool = true
+    @Published var coachingTip: String? = nil
+    @Published var passNumber: Int = 1
 
     private var imagesFolder: URL?
     private var checkpointsFolder: URL?
     private var photogrammetrySession: PhotogrammetrySession?
+    private let haptic = UIImpactFeedbackGenerator(style: .medium)
 
     func startCapture() {
         guard ObjectCaptureSession.isSupported else {
@@ -46,6 +54,7 @@ final class StandaloneObjectCaptureController: ObservableObject {
         captureSession.start(imagesDirectory: imgs, configuration: config)
         self.session = captureSession
         self.phase = .capturing
+        haptic.prepare()
 
         observeSession(captureSession)
     }
@@ -58,7 +67,15 @@ final class StandaloneObjectCaptureController: ObservableObject {
         }
         Task { [weak self] in
             for await passed in captureSession.userCompletedScanPassUpdates {
+                if passed && self?.isCompletedPass == false {
+                    self?.haptic.impactOccurred()
+                }
                 self?.isCompletedPass = passed
+            }
+        }
+        Task { [weak self] in
+            for await feedbackSet in captureSession.feedbackUpdates {
+                self?.handleFeedback(feedbackSet)
             }
         }
         Task { [weak self] in
@@ -76,6 +93,29 @@ final class StandaloneObjectCaptureController: ObservableObject {
         }
     }
 
+    private func handleFeedback(_ set: Set<ObjectCaptureSession.Feedback>) {
+        if set.contains(.objectNotFlippable) {
+            canFlipObject = false
+        }
+        if set.contains(.movingTooFast) {
+            coachingTip = "Move slower to prevent motion blur"
+        } else if set.contains(.environmentTooDark) {
+            coachingTip = "Too dark — move to brighter even lighting"
+        } else if set.contains(.environmentLowLight) {
+            coachingTip = "Low light — add soft light for sharper textures"
+        } else if set.contains(.objectTooClose) {
+            coachingTip = "Step back slightly from the object"
+        } else if set.contains(.objectTooFar) {
+            coachingTip = "Move closer to fill the bounding box"
+        } else if set.contains(.outOfFieldOfView) {
+            coachingTip = "Keep the object centered in frame"
+        } else if set.contains(.overCapturing) {
+            coachingTip = "Move to an uncaptured angle"
+        } else {
+            coachingTip = nil
+        }
+    }
+
     func startDetecting() {
         _ = session?.startDetecting()
     }
@@ -84,7 +124,17 @@ final class StandaloneObjectCaptureController: ObservableObject {
         session?.startCapturing()
     }
 
+    func requestManualShot() {
+        session?.requestImageCapture()
+    }
+
+    func beginNewElevationPass() {
+        passNumber += 1
+        session?.beginNewScanPass()
+    }
+
     func beginNewPassAfterFlip() {
+        passNumber += 1
         session?.beginNewScanPassAfterFlip()
     }
 
@@ -106,7 +156,7 @@ final class StandaloneObjectCaptureController: ObservableObject {
         }
 
         session = nil
-        phase = .reconstructing(progress: 0.05, message: "Preparing on-device neural photogrammetry...")
+        phase = .reconstructing(progress: 0.05, message: "Preparing on-device Apple Photogrammetry...")
 
         let outputURL = imagesFolder
             .deletingLastPathComponent()
@@ -127,10 +177,11 @@ final class StandaloneObjectCaptureController: ObservableObject {
                 case .requestProgress(_, let fraction):
                     self.phase = .reconstructing(
                         progress: max(0.05, min(0.99, fraction)),
-                        message: "Reconstructing textured 3D mesh on iPhone (\(Int(fraction * 100))%)..."
+                        message: "Reconstructing textured PBR mesh offline (\(Int(fraction * 100))%)..."
                     )
                 case .requestComplete(_, let result):
                     if case .modelFile(let url) = result {
+                        self.haptic.impactOccurred()
                         self.phase = .completed(url)
                     }
                 case .requestError(_, let err):
@@ -164,26 +215,36 @@ struct ObjectCaptureScannerView: View {
                     ObjectCaptureView(session: session)
                         .ignoresSafeArea()
 
-                    VStack {
+                    VStack(spacing: 10) {
                         HStack {
                             Button {
                                 controller.cancelAll()
                                 dismiss()
                             } label: {
-                                Label("Close", systemImage: "xmark")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(.ultraThinMaterial, in: Capsule())
+                                Image(systemName: "xmark")
+                                    .font(.subheadline.weight(.bold))
+                                    .padding(10)
+                                    .background(.ultraThinMaterial, in: Circle())
                             }
                             Spacer()
-                            Text("\(controller.shotCount) shots")
+                            Text("Pass \(controller.passNumber) • \(controller.shotCount) shots")
                                 .font(.caption.monospaced().weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .background(.ultraThinMaterial, in: Capsule())
                         }
-                        .padding()
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+
+                        if let tip = controller.coachingTip {
+                            Label(tip, systemImage: "sparkles")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(StudioTheme.warning.opacity(0.95), in: Capsule())
+                                .foregroundColor(.black)
+                                .transition(.opacity)
+                        }
 
                         Spacer()
 
@@ -191,7 +252,7 @@ struct ObjectCaptureScannerView: View {
                             .padding()
                     }
                 } else {
-                    ProgressView("Initializing Object Capture...")
+                    ProgressView("Initializing Apple Object Capture...")
                 }
 
             case .reconstructing(let progress, let message):
@@ -199,7 +260,7 @@ struct ObjectCaptureScannerView: View {
                     ProgressView(value: progress)
                         .tint(StudioTheme.accent)
                         .frame(maxWidth: 280)
-                    Text("Building 3D Model Offline")
+                    Text("Building Textured 3D Model")
                         .font(.title3.weight(.bold))
                         .foregroundColor(StudioTheme.primaryText)
                     Text(message)
@@ -218,11 +279,14 @@ struct ObjectCaptureScannerView: View {
             case .completed(let usdzURL):
                 VStack(spacing: 16) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 48))
+                        .font(.system(size: 50))
                         .foregroundColor(StudioTheme.accent)
                     Text("Textured 3D Model Ready!")
                         .font(.title3.weight(.bold))
                         .foregroundColor(StudioTheme.primaryText)
+                    Text("Captured \(controller.shotCount) photos across \(controller.passNumber) pass(es).")
+                        .font(.footnote)
+                        .foregroundColor(StudioTheme.secondaryText)
                     TextField("Name this scan", text: $scanTitle)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 300)
@@ -279,10 +343,13 @@ struct ObjectCaptureScannerView: View {
     private func captureControls(for session: ObjectCaptureSession) -> some View {
         VStack(spacing: 10) {
             if session.state == .ready {
+                Text("Center the object and tap Continue to auto-fit the 3D bounding box.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.9))
                 Button {
                     controller.startDetecting()
                 } label: {
-                    Text("Continue — Detect Object Bounds")
+                    Text("Continue — Fit Bounding Box")
                         .fontWeight(.bold)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
@@ -291,6 +358,9 @@ struct ObjectCaptureScannerView: View {
                         .cornerRadius(10)
                 }
             } else if session.state == .detecting {
+                Text("Drag box handles if needed, then start walking slowly around the object.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.9))
                 Button {
                     controller.startCapturing()
                 } label: {
@@ -303,28 +373,55 @@ struct ObjectCaptureScannerView: View {
                         .cornerRadius(10)
                 }
             } else if session.state == .capturing {
-                HStack(spacing: 10) {
-                    if controller.isCompletedPass {
+                if controller.isCompletedPass {
+                    HStack(spacing: 8) {
                         Button {
-                            controller.beginNewPassAfterFlip()
+                            controller.beginNewElevationPass()
                         } label: {
-                            Text("Flip & Scan Bottom")
-                                .font(.subheadline.weight(.semibold))
+                            Label("Add Higher Angle", systemImage: "arrow.up.circle")
+                                .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                                .padding(.vertical, 10)
                                 .background(StudioTheme.surface)
                                 .foregroundColor(StudioTheme.primaryText)
-                                .cornerRadius(10)
+                                .cornerRadius(9)
                         }
+
+                        if controller.canFlipObject {
+                            Button {
+                                controller.beginNewPassAfterFlip()
+                            } label: {
+                                Label("Flip & Scan Bottom", systemImage: "arrow.triangle.2.circlepath")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(StudioTheme.surface)
+                                    .foregroundColor(StudioTheme.primaryText)
+                                    .cornerRadius(9)
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        controller.requestManualShot()
+                    } label: {
+                        Image(systemName: "camera.circle.fill")
+                            .font(.title2)
+                            .padding(10)
+                            .background(StudioTheme.surface)
+                            .foregroundColor(StudioTheme.primaryText)
+                            .cornerRadius(10)
                     }
 
                     Button {
                         controller.finishCapture()
                     } label: {
-                        Text("Finish & Reconstruct")
+                        Text(controller.shotCount < 15 ? "Capture at least 15 shots" : "Finish & Build 3D Model")
                             .fontWeight(.bold)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 13)
                             .background(StudioTheme.accent)
                             .foregroundColor(StudioTheme.accentInk)
                             .cornerRadius(10)

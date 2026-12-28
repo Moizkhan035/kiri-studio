@@ -1,5 +1,21 @@
 import SwiftUI
 
+enum AppThemePreference: String, CaseIterable, Identifiable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 enum StudioTheme {
     static let canvas = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -11,6 +27,12 @@ enum StudioTheme {
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.110, green: 0.125, blue: 0.157, alpha: 1) // #1C2028
             : UIColor.white
+    })
+
+    static let elevated = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.141, green: 0.165, blue: 0.204, alpha: 1) // #242A34
+            : UIColor(red: 0.925, green: 0.918, blue: 0.894, alpha: 1) // #ECEAE4
     })
 
     static let primaryText = Color(UIColor { traits in
@@ -41,5 +63,17 @@ enum StudioTheme {
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.016, green: 0.184, blue: 0.180, alpha: 1) // #042F2E
             : UIColor.white
+    })
+
+    static let secondaryAccent = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.898, green: 0.663, blue: 0.322, alpha: 1) // #E5A952
+            : UIColor(red: 0.604, green: 0.357, blue: 0.075, alpha: 1) // #9A5B13
+    })
+
+    static let warning = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1) // #FBBF24
+            : UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1) // #B45309
     })
 }
