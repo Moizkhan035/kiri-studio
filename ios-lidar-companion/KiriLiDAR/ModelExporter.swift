@@ -1,6 +1,7 @@
 import Foundation
 import MetalKit
 import ModelIO
+import SceneKit
 
 enum ExportFormat: String, CaseIterable, Identifiable {
     case usdz = "usdz"
@@ -12,7 +13,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     var label: String { ".\(rawValue.uppercased())" }
 }
 
-/// On-device 3D format converter using Apple ModelIO (100% offline on iPhone).
+/// On-device 3D format converter supporting USDZ (via SceneKit), OBJ, STL, and PLY (via ModelIO).
 enum ModelExporter {
     static func convert(sourceURL: URL, to format: ExportFormat, baseName: String) throws -> URL {
         let safeBase = baseName
@@ -30,6 +31,18 @@ enum ModelExporter {
         if sourceURL.pathExtension.lowercased() == format.rawValue {
             try FileManager.default.copyItem(at: sourceURL, to: outURL)
             return outURL
+        }
+
+        // Native iOS USDZ export via SceneKit (works for OBJ, PLY, and STL sources!)
+        if format == .usdz {
+            guard let scene = MeshProcessor.loadScene(from: sourceURL) else {
+                throw NSError(domain: "KiriExporter", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not load 3D scene for USDZ export."])
+            }
+            let ok = scene.write(to: outURL, options: nil, delegate: nil, progressHandler: nil)
+            if ok && FileManager.default.fileExists(atPath: outURL.path) {
+                return outURL
+            }
+            throw NSError(domain: "KiriExporter", code: 4, userInfo: [NSLocalizedDescriptionKey: "iOS SceneKit could not write USDZ from this mesh."])
         }
 
         guard let device = MTLCreateSystemDefaultDevice() else {

@@ -156,10 +156,10 @@ struct SceneKitStudioViewport: UIViewRepresentable {
         coordinator.keyLight = key.light
         coordinator.rimLight = rim.light
 
-        // Load Model
+        // Load Model (supports USDZ, OBJ, STL, and Colored LiDAR PLY)
         let modelContainer = SCNNode()
         modelContainer.name = "KiriModelRoot"
-        if let loaded = try? SCNScene(url: fileURL, options: [.checkConsistency: false]) {
+        if let loaded = MeshProcessor.loadScene(from: fileURL) {
             for child in loaded.rootNode.childNodes {
                 modelContainer.addChildNode(child)
             }
@@ -403,7 +403,7 @@ struct ScanDetail3DView: View {
     @State private var measurePoints: [SIMD3<Float>] = []
 
     // Export / Rename / PC Sync State
-    @State private var showQuickLook = false
+    @State private var quickLookURL: URL?
     @State private var shareURL: URL?
     @State private var statusBanner: String?
     @State private var syncingToPC = false
@@ -603,8 +603,10 @@ struct ScanDetail3DView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(isPresented: $showQuickLook) {
-            ARQuickLookSheet(url: fileURL)
+        .sheet(isPresented: Binding(get: { quickLookURL != nil }, set: { if !$0 { quickLookURL = nil } })) {
+            if let url = quickLookURL {
+                ARQuickLookSheet(url: url)
+            }
         }
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let url = shareURL {
@@ -616,7 +618,12 @@ struct ScanDetail3DView: View {
     private var inspectDrawer: some View {
         VStack(spacing: 12) {
             Button {
-                showQuickLook = true
+                do {
+                    quickLookURL = try ModelExporter.convert(sourceURL: fileURL, to: .usdz, baseName: scan.title)
+                    statusBanner = nil
+                } catch {
+                    statusBanner = "AR Quick Look conversion failed: \(error.localizedDescription)"
+                }
             } label: {
                 Label("View in Augmented Reality (AR Quick Look)", systemImage: "arkit")
                     .font(.subheadline.weight(.bold))

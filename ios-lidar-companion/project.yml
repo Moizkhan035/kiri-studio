@@ -9,20 +9,34 @@ targets:
     platform: iOS
     sources:
       - path: KiriLiDAR
+    info:
+      path: KiriLiDAR/Info.plist
+      properties:
+        CFBundleDisplayName: KIRI Scanner
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: "KIRI Scanner uses your camera and LiDAR scanner to capture photorealistic 3D models and rooms offline on your iPhone."
+        NSLocalNetworkUsageDescription: "Optional: connect to a local KIRI Studio PC on Wi-Fi for 8K Blender or 3DGS processing."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kiristudio.standalone
         PRODUCT_NAME: KIRI Scanner
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
-        INFOPLIST_KEY_UILaunchScreen_Generation: true
-        INFOPLIST_KEY_UIFileSharingEnabled: true
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: true
-        INFOPLIST_KEY_NSCameraUsageDescription: "KIRI Scanner uses your camera and LiDAR scanner to capture photorealistic 3D models and rooms offline on your iPhone."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Optional: connect to a local KIRI Studio PC on Wi-Fi for 8K Blender or 3DGS processing."
-        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: true
     dependencies:
       - sdk: ARKit.framework
       - sdk: RealityKit.framework

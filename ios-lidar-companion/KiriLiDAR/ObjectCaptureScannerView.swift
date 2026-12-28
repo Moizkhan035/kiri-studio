@@ -19,6 +19,7 @@ final class StandaloneObjectCaptureController: ObservableObject {
     }
 
     @Published var session: ObjectCaptureSession?
+    @Published var captureState: ObjectCaptureSession.CaptureState = .initializing
     @Published var phase: Phase = .capturing
     @Published var shotCount: Int = 0
     @Published var isCompletedPass: Bool = false
@@ -53,6 +54,7 @@ final class StandaloneObjectCaptureController: ObservableObject {
         config.isOverCaptureEnabled = false
         captureSession.start(imagesDirectory: imgs, configuration: config)
         self.session = captureSession
+        self.captureState = captureSession.state
         self.phase = .capturing
         haptic.prepare()
 
@@ -81,6 +83,7 @@ final class StandaloneObjectCaptureController: ObservableObject {
         Task { [weak self] in
             for await state in captureSession.stateUpdates {
                 guard let self else { return }
+                self.captureState = state
                 switch state {
                 case .completed:
                     await self.startOnDeviceReconstruction()
@@ -342,7 +345,7 @@ struct ObjectCaptureScannerView: View {
     @ViewBuilder
     private func captureControls(for session: ObjectCaptureSession) -> some View {
         VStack(spacing: 10) {
-            if session.state == .ready {
+            if controller.captureState == .ready {
                 Text("Center the object and tap Continue to auto-fit the 3D bounding box.")
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.9))
@@ -357,7 +360,7 @@ struct ObjectCaptureScannerView: View {
                         .foregroundColor(StudioTheme.accentInk)
                         .cornerRadius(10)
                 }
-            } else if session.state == .detecting {
+            } else if controller.captureState == .detecting {
                 Text("Drag box handles if needed, then start walking slowly around the object.")
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.9))
@@ -372,7 +375,7 @@ struct ObjectCaptureScannerView: View {
                         .foregroundColor(StudioTheme.accentInk)
                         .cornerRadius(10)
                 }
-            } else if session.state == .capturing {
+            } else if controller.captureState == .capturing {
                 if controller.isCompletedPass {
                     HStack(spacing: 8) {
                         Button {
